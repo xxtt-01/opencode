@@ -92,7 +92,8 @@
 ### 5.2 内存状态
 
 - `NavState.show_older: model::Shared<HashSet<String>>`：本次运行展开摘要行的项目（不持久化）。
-- `ViewInput` 增加 `project_show`（来自 settings）与 `show_older`（来自 NavState），`source.rs` 填充；`cached_view` 的 stamp 已覆盖 `settings` 与 `NEW_NAV` slot，`show_older` 通过 `state_mut(s)` 变更即可触发重算。
+- `ViewInput` 增加 `show_older`（来自 NavState），`source.rs` 填充；`project()` 直接从传入的 `settings.project_show` 读规则，无需改 `ViewInput`。
+- `cached_view` 的 stamp 已覆盖 `settings` 与 `NEW_NAV` slot，`show_older` 通过 `state_mut(s)` 变更即可触发重算。
 
 ### 5.3 投影（`shell/navigation/view_model.rs`）
 
@@ -135,7 +136,7 @@
 | `packages/desktop/features/settings/src/new_navigation.rs` | `ShowWindow`、`project_show` 字段、JSON 往返 |
 | `packages/desktop/apps/desktop/src/shell/view/sidebar/project_head.rs` | 项目菜单新增「显示的会话 ▸」及选中处理 |
 | `packages/desktop/apps/desktop/src/shell/navigation/model.rs` | `OlderRow` / `Row::Older`、`ViewInput` 字段 |
-| `packages/desktop/apps/desktop/src/shell/navigation/source.rs` | 传入 `project_show`、`show_older`，cache 键/stamp |
+| `packages/desktop/apps/desktop/src/shell/navigation/source.rs` | 传入 `show_older`（`ViewInput`） |
 | `packages/desktop/apps/desktop/src/shell/navigation/mod.rs` | `NavState.show_older`、缓存失效、内存统计 |
 | `packages/desktop/apps/desktop/src/shell/navigation/view_model.rs` | 过滤、保护名单、分桶保留、占位行、排序/展开 |
 | `packages/desktop/apps/desktop/src/shell/navigation/row.rs` | 渲染摘要行 |
