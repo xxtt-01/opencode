@@ -31,4 +31,5 @@
   - 项目分组不因过滤消失；显示可点击的「已隐藏 N 个更早的会话」摘要行，临时展开状态存内存 `NavState.show_older`。
   - 展开滚动 bug 通用修复：折叠标题展开时把新内容滚入视口。
   - 上游策略：先提 bug issue + feature issue 两个聚焦 issue，经用户逐条同意后才提交；feature 等 design approval 再开 PR。
+- **评审修正:** `base_count` 需计入被时间过滤的根会话，避免全部过滤时 `empty` 误判为空态吞掉分组；`show_older` 通过 `NEW_NAV` slot 版本失效缓存；`older_count` 只统计本应 Active 的根会话；`now_min` 分钟级缓存戳已覆盖超龄重算。
 - **影响范围:** 仅设计文档与术语表；尚未写代码。

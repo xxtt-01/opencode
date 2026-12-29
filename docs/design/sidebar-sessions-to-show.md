@@ -62,6 +62,8 @@
   - 摘要行始终保留在组内，展开时旧会话显示在摘要行上方或下方由实现阶段按视觉效果定（推荐：摘要行在旧会话之上，点击展开/收起）。
 - 可见会话仍按现有规则排序；摘要行排在项目分组可见会话之后。
 - 项目分组若只有摘要行（0 条可见会话），分组头照常显示（含计数、`+` 新建会话、右键菜单），折叠时计数至少为 1（摘要行）。`+` 新建的会话进入该分组后正常显示。
+- **空列表判定**：`base_count` 必须把「被时间窗过滤但计入摘要行的根会话」算进去，`empty` 不能因此变成 `true`——否则当所有项目的会话都被时间过滤时，界面会落入「No sessions yet」空态并吞掉所有分组与摘要行。
+- `older_count` 只统计「本应作为 Active 行、但被时间窗过滤」的根会话；已手动隐藏（Hidden 分组）、已归档、已关闭项目、被过滤项目的子会话不重复计入。
 - 说明：手动「全部隐藏」把项目所有会话移入「已隐藏」时，分组是否保留不在本次改动内（保持现状）。
 
 ### 4.4 底部折叠区展开滚动（Bug 修复）
@@ -90,16 +92,17 @@
 ### 5.2 内存状态
 
 - `NavState.show_older: model::Shared<HashSet<String>>`：本次运行展开摘要行的项目（不持久化）。
-- `ViewInput` 增加 `project_show`（来自 settings）与 `show_older`（来自 NavState），`source.rs` 填充；`cached_view` 的 stamp 覆盖两者（settings 已有覆盖，`show_older` 需纳入缓存对比 / stamp）。
+- `ViewInput` 增加 `project_show`（来自 settings）与 `show_older`（来自 NavState），`source.rs` 填充；`cached_view` 的 stamp 已覆盖 `settings` 与 `NEW_NAV` slot，`show_older` 通过 `state_mut(s)` 变更即可触发重算。
 
 ### 5.3 投影（`shell/navigation/view_model.rs`）
 
-- 计算每个可达根会话是否被时间窗过滤 `age_hidden[idx]`（保存名单见 4.2）；子会话继承父状态。
-- `Zone` 分配：`age_hidden` 的根不进入 `placed`（Active）也不进入 `hidden_list`（Hidden）；若所属项目在 `show_older` 中则跳过过滤（按普通会话处理）。
-- 项目分桶（`GroupBy::Project`）：现有 `buckets` 仅由 `body_sessions`/shelf 生成；改为同时纳入存在被过滤根会话的项目，并记录 `older_count` 与 `older_roots`（按项目）。
+- 计算每个可达根会话是否被时间窗过滤 `age_hidden[idx]`（保护名单见 4.2）；子会话继承父状态。
+- `Zone` 分配：`age_hidden` 的根不进入 `placed`（Active）也不进入 `hidden_list`（Hidden）；若所属项目在 `show_older` 中则跳过过滤（按普通会话处理），但 `older_count` 仍按规则计算（与展开状态无关）。
+- 项目分桶（`GroupBy::Project`）：现有 `buckets` 仅由 `body_sessions`/shelf 生成；改为同时纳入存在被过滤根会话的项目，并记录 `older_count` 与 `older_roots`（按项目）。展开时 `older_roots` 重新纳入 `body_sessions` 正常排序，摘要行仍保留并显示展开态。
 - 占位行：新增 `Row::Older(OlderRow { project_key, count, expanded })`；在 `sections::finish` 后/构造 `Spec` 时把该行追加到对应项目 `SpecEntries::Sessions` 的末尾（展开时把旧会话行插入摘要行之前）。
-- `base_count`、`empty`、`folded_count`、行高、focus stops、`order`、`hidden_sessions` 等需把占位行算作一行（不进入 `hidden_sessions`）。
-- 缓存快路径：`try_patch_selection` / `try_patch_drafts` 对含 `Row::Older` 的分区保持正确（必要时保守返回 `None` 回退全量投影）。
+- `base_count` 包含被时间窗过滤的根会话（避免 `empty` 误判为空）；`folded_count`、行高、focus stops、`order`、`hidden_sessions` 等需把占位行算作一行（不进入 `hidden_sessions`）。
+- 时间推进：`read_cache_stamp` 的 `now_min` 已按分钟进入缓存戳，阈值到期/会话变旧会在下一分钟重新投影，无需额外定时器。
+- 缓存快路径：`try_patch_selection` / `try_patch_drafts` 对含 `Row::Older` 的分区保持正确（必要时保守返回 `None` 回退全量投影）；`show_older` 的变更通过 `state_mut(s)` 触发 `NEW_NAV` slot 版本变化（现有 `new_nav: slot(s, &NEW_NAV)` 覆盖）。
 - 摘要行点击：切换 `show_older` 中项目 id，触发重新投影；不改 settings。
 
 ### 5.4 菜单与交互（`shell/view/sidebar/project_head.rs`）
