@@ -1,6 +1,6 @@
 # 设计：侧边栏按项目时间过滤（Sessions to show）与底部折叠区展开滚动
 
-> 状态：设计定稿（2026-12-29）。上游尚未提交任何 issue/PR。
+> 状态：已提交上游 issue——bug #77109（展开 Hidden 不滚动）、feature #77110（项目级 Sessions to show 时间窗），2026-12-29；尚未提交 PR，feature 等待 maintainer design approval。
 > 范围：OpenCode (Rune) Desktop / Web 的侧边栏 Recent 列表。
 
 ## 1. 背景

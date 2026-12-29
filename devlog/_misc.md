@@ -33,3 +33,7 @@
   - 上游策略：先提 bug issue + feature issue 两个聚焦 issue，经用户逐条同意后才提交；feature 等 design approval 再开 PR。
 - **评审修正:** `base_count` 需计入被时间过滤的根会话，避免全部过滤时 `empty` 误判为空态吞掉分组；`show_older` 通过 `NEW_NAV` slot 版本失效缓存；`older_count` 只统计本应 Active 的根会话；`now_min` 分钟级缓存戳已覆盖超龄重算。
 - **影响范围:** 仅设计文档与术语表；尚未写代码。
+- **后续（已提交上游 issue）:**
+  - bug issue: https://github.com/anomalyco/opencode/issues/77109 （`desktop: expanding Hidden at the bottom of the sidebar doesn't reveal its rows`）
+  - feature issue: https://github.com/anomalyco/opencode/issues/77110 （`[FEATURE]: Per-project "Sessions to show" time filter in the desktop sidebar`）
+  - 提交前已完成两轮事实/模板/查重复核；用户同意后提交；本 commit 之后等待维护者反馈，暂不提 PR。
