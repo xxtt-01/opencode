@@ -21,3 +21,14 @@
   - 取消隐藏：展开「已隐藏」→ 会话右键「取消隐藏」；或主页打开项目 / 等定时到期。
   - 与「关闭项目」的 `closed` 集合、「自动归档」均无关。
 - **代码位置:** `packages/desktop/apps/desktop/src/shell/view/sidebar/project_head.rs`、`shell/navigation/row_actions.rs`、`shell/navigation/view_model.rs`、`features/session-menu/src/preferences.rs`、`features/settings/src/new_navigation.rs`。
+
+## 2026-12-29: 设计稿——项目级「显示的会话」时间窗 + 底部折叠区展开滚动
+- **文件:** `docs/design/sidebar-sessions-to-show.md`、`CONTEXT.md`、`devlog/_misc.md`
+- **原因:** 用户确认需要真正的「只隐藏早于 X 的会话」能力（按年龄筛选），并反馈底部「已隐藏」展开后内容不可见。
+- **决策:**
+  - 采用项目级持久时间窗（`settings.v3.navigation.projectShow`，默认全部），复用已有 `navigation.setting.show.*` 翻译。
+  - 保护名单：选中/置顶/运行中/有运行中子会话/审批/提问/未读/失败始终显示；只过滤空闲且超龄的会话。
+  - 项目分组不因过滤消失；显示可点击的「已隐藏 N 个更早的会话」摘要行，临时展开状态存内存 `NavState.show_older`。
+  - 展开滚动 bug 通用修复：折叠标题展开时把新内容滚入视口。
+  - 上游策略：先提 bug issue + feature issue 两个聚焦 issue，经用户逐条同意后才提交；feature 等 design approval 再开 PR。
+- **影响范围:** 仅设计文档与术语表；尚未写代码。
