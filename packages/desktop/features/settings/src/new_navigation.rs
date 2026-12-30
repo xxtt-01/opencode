@@ -1,6 +1,8 @@
 //! Navigation settings (Tabs or the Sidebar list)
 //! (`packages/app/src/shell/navigation/{contract,seed}.ts`, `settings/model.tsx`, `opencode#67793`).
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 
 use crate::prefs::named_enum;
@@ -54,6 +56,37 @@ named_enum! {
         None => "none", "rune.navigation.manualGroupBy.none",
         Project => "project", "navigation.setting.groupBy.project",
     } default None
+}
+
+named_enum! {
+    /// A project's Sessions to show window: sessions last active before it are hidden from the
+    /// Recent list. A project absent from `project_show` shows all sessions.
+    ShowWindow {
+        Day => "day", "navigation.setting.show.day",
+        Week => "week", "navigation.setting.show.week",
+        Month => "month", "navigation.setting.show.month",
+    } optional
+}
+
+impl ShowWindow {
+    /// The window's length in milliseconds.
+    pub fn millis(self) -> i64 {
+        const DAY: i64 = 24 * 60 * 60 * 1000;
+        match self {
+            Self::Day => DAY,
+            Self::Week => 7 * DAY,
+            Self::Month => 30 * DAY,
+        }
+    }
+}
+
+/// Key for a project's saved Sessions to show window: `<server>\0<project_id>`.
+pub fn project_show_key(server: &str, project_id: &str) -> String {
+    let mut key = String::with_capacity(server.len() + 1 + project_id.len());
+    key.push_str(server);
+    key.push('\0');
+    key.push_str(project_id);
+    key
 }
 
 named_enum! {
@@ -113,6 +146,8 @@ pub struct NavigationSettings {
     /// Only read in Sidebar mode; Tabs are always at the top.
     pub sidebar_sort: SidebarSort,
     pub group_by: GroupBy,
+    /// Per-project Sessions to show windows, keyed by [`project_show_key`].
+    pub project_show: BTreeMap<String, ShowWindow>,
     pub manual_group_by: ManualGroupBy,
     /// Experimental › Sidebar needs attention only: under `GroupBy::Status`, group only
     /// questions and approvals in the top section (`Needs attention`) and keep unread/failed
@@ -144,6 +179,7 @@ impl Default for NavigationSettings {
             mode: NavMode::Tabs,
             sidebar_sort: SidebarSort::Recent,
             group_by: GroupBy::None,
+            project_show: BTreeMap::new(),
             manual_group_by: ManualGroupBy::None,
             needs_attention_only: false,
             row_details: RowDetails::Compact,
@@ -227,6 +263,11 @@ impl NavigationSettings {
             "hideAction": self.hide_action.name(),
             "subagents": self.subagents,
         });
+        if !self.project_show.is_empty() {
+            obj["projectShow"] = Value::Object(
+                self.project_show.iter().map(|(k, v)| (k.clone(), Value::String(v.name().to_owned()))).collect(),
+            );
+        }
         if let Some(layout) = &self.row_layout {
             obj["rowLayout"] = layout.to_json();
         }
@@ -250,6 +291,14 @@ impl NavigationSettings {
             mode: if side_tabs { NavMode::Sessions } else { NavMode::parse(v["mode"].as_str()) },
             sidebar_sort: if side_tabs { SidebarSort::Manual } else { SidebarSort::parse(v["sidebarSort"].as_str()) },
             group_by: GroupBy::parse(v["groupBy"].as_str()),
+            project_show: v["projectShow"]
+                .as_object()
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|(k, val)| Some((k.clone(), ShowWindow::parse(val.as_str()?)?)))
+                        .collect()
+                })
+                .unwrap_or_default(),
             manual_group_by: ManualGroupBy::parse(v["manualGroupBy"].as_str()),
             needs_attention_only: v["needsAttentionOnly"].as_bool().unwrap_or(d.needs_attention_only),
             row_details: RowDetails::parse(v["rowDetails"].as_str()),

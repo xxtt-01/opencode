@@ -5,6 +5,7 @@
 
 use std::rc::Rc;
 
+use opencode_feature_settings::new_navigation::{ShowWindow, project_show_key};
 use opencode_i18n::t;
 use opencode_kit::model::{Project, SharedStr};
 use opencode_kit::servers::ServerKey;
@@ -85,6 +86,19 @@ pub(crate) fn open_menu(s: &mut App, g: Group, at: PopupAnchor, tx: &mut Tx) {
         }
         _ => {}
     }
+    // Sessions to show: a project's Recent time window (Manual lists open tabs, so it has none).
+    if let (Some(pr), Clear::Hide(_)) = (&g.project, &g.clear) {
+        let key = project_show_key(g.server.as_str(), &pr.id);
+        let current = s.settings.new_navigation.project_show.get(&key).copied();
+        let current_label = current.map_or(t!("navigation.setting.show.all"), ShowWindow::label);
+        let mut sub = Menu::new(t!("navigation.setting.show.title"))
+            .min_width(180.0)
+            .item(Item::new("projectShow:all", t!("navigation.setting.show.all")).radio(current.is_none()));
+        for window in ShowWindow::ALL {
+            sub = sub.item(Item::new(format!("projectShow:{}", window.name()), window.label()).radio(current == Some(window)));
+        }
+        menu = menu.submenu_value("projectShow", t!("navigation.setting.show.title"), current_label, sub);
+    }
     if g.project.is_some() {
         menu = menu.separator().item(Item::new("edit", t!("dialog.project.edit.title")));
         if can_reveal(s, &g.server) {
@@ -124,6 +138,19 @@ pub(crate) fn open_menu(s: &mut App, g: Group, at: PopupAnchor, tx: &mut Tx) {
             "close-all" => {
                 if let Clear::Close(uids) = &g.clear {
                     crate::tabs::sections::close_tabs(s, uids, tx);
+                }
+            }
+            show if show.starts_with("projectShow:") => {
+                if let Some(pr) = project {
+                    let key = project_show_key(g.server.as_str(), &pr.id);
+                    let choice = show.strip_prefix("projectShow:").unwrap_or_default();
+                    s.change_settings(|x| {
+                        if choice == "all" {
+                            x.new_navigation.project_show.remove(&key);
+                        } else if let Some(window) = ShowWindow::parse(choice) {
+                            x.new_navigation.project_show.insert(key, window);
+                        }
+                    });
                 }
             }
             hide => {

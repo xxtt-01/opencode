@@ -12,7 +12,7 @@ use super::{
 };
 
 pub(super) fn finish(
-    item: Spec,
+    mut item: Spec,
     input: &ViewInput,
     requests: &FxHashMap<usize, FamilyRequest>,
     status_of: &dyn Fn(usize, &NavSession) -> Status,
@@ -24,7 +24,10 @@ pub(super) fn finish(
     let collapsed = collapsible && input.collapsed.contains(&item.id) != (item.kind == super::SectionKind::Hidden);
     let selected_key = input.selected.as_deref();
     let vhdr_key = format!("nav-vhdr-{}", item.id);
-    let (rows, hidden_mark, hidden_sessions, unread, read, running) = match item.entries {
+    let older = item.older.take();
+    // When shown, the older sessions are ordinary entries in `rows`/`hidden_sessions` already.
+    let older_count = older.as_ref().filter(|o| !o.expanded).map_or(0, |o| o.count);
+    let (mut rows, hidden_mark, hidden_sessions, unread, read, running) = match item.entries {
         SpecEntries::Drafts(drafts) => {
             let rows = drafts.into_iter().filter(|d| !collapsed || selected_key == Some(d.draft.key.as_ref())).map(Row::Draft).collect();
             let empty_keys: Rc<[(ServerKey, SharedStr)]> = Rc::from([]);
@@ -74,5 +77,9 @@ pub(super) fn finish(
             (rows, hidden_mark, Rc::from(hidden_sessions), Rc::from(unread), Rc::from(read), running)
         }
     };
-    Section { id: item.id, vhdr_key, kind: item.kind, heading: item.heading, collapsible, collapsed, rows, hidden_mark, hidden_sessions, unread, read, running }
+    // The summary row stays folded with its section; expanding reveals the older rows above it.
+    if !collapsed && let Some(o) = older {
+        rows.push(Row::Older(o));
+    }
+    Section { id: item.id, vhdr_key, kind: item.kind, heading: item.heading, collapsible, collapsed, rows, hidden_mark, hidden_sessions, unread, read, running, older: older_count }
 }

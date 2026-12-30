@@ -3,12 +3,13 @@
 
 pub(crate) mod dates;
 mod family;
+mod older;
 mod sections;
 
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use opencode_feature_settings::new_navigation::{GroupBy, NavigationSettings};
+use opencode_feature_settings::new_navigation::{GroupBy, NavigationSettings, project_show_key};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use super::nav_key_in;
@@ -17,6 +18,7 @@ pub use super::source::collect_input;
 
 use dates::date_sectioner;
 use family::{family_requests, resolve_ancestors};
+use older::Older;
 use sections::finish;
 
 /// Group by Project's group of sessions in no project.
@@ -52,11 +54,13 @@ struct Spec {
     kind: SectionKind,
     heading: Option<SectionHeading>,
     entries: SpecEntries,
+    /// A project's Sessions to show summary row, appended after its expanded sessions.
+    older: Option<OlderRow>,
 }
 
 impl Spec {
     fn sessions(id: impl Into<String>, kind: SectionKind, heading: Option<SectionHeading>, entries: Vec<SessionEntry>) -> Self {
-        Self { id: id.into(), kind, heading, entries: SpecEntries::Sessions(entries) }
+        Self { id: id.into(), kind, heading, entries: SpecEntries::Sessions(entries), older: None }
     }
 }
 
@@ -180,17 +184,20 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
     let pin_set: FxHashSet<&str> = input.pins.iter().map(String::as_str).collect();
     let selected_key = input.selected.as_deref();
 
+    let older = Older::compute(input, settings, &requests, &status_of, &by_key, &is_hidden, &pin_set);
+
     let mut zones: Vec<Option<Zone>> = Vec::with_capacity(n);
     let mut base_count = 0usize;
     for (idx, s) in input.sessions.iter().enumerate() {
         let is_listed = listed(s);
-        let is_active = active(idx, s);
+        let is_age = older.hidden(idx, input);
+        let is_active = active(idx, s) && !is_age;
         let is_sel = selected_key == Some(s.key.as_ref());
         let orphan_subagent = settings.subagents && s.parent_id.is_some() && ancestors[idx].missing;
         // Hidden for any while (an hour to forever, or until reply): listed only in Hidden, at the
         // bottom. Server-archived sessions aren't read into the list, so they stay out.
         let in_hidden = !is_active && !orphan_subagent && eff_hidden(idx, s) && !eff_archived(idx, s);
-        if is_listed && !orphan_subagent && (is_active || in_hidden) {
+        if is_listed && !orphan_subagent && (is_active || in_hidden || is_age) {
             base_count += 1;
         }
         if !is_listed || (orphan_subagent && !is_sel && !needs_you(idx)) {
@@ -307,7 +314,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
     let shelf_entries = build_entries(shelf_list, &cmp_started);
 
     let mut specs = vec![
-        Spec { id: "drafts".into(), kind: SectionKind::Drafts, heading: None, entries: SpecEntries::Drafts(draft_rows) },
+        Spec { id: "drafts".into(), kind: SectionKind::Drafts, heading: None, entries: SpecEntries::Drafts(draft_rows), older: None },
         Spec::sessions("pinned", SectionKind::Pinned, None, pinned_entries),
     ];
 
@@ -377,6 +384,8 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
                 name: String,
                 list: Vec<usize>,
                 shelf: Option<RunningLink>,
+                /// Sessions hidden by this project's Sessions to show window.
+                older: usize,
             }
             // Buckets borrow `(server, project)`: the section id, server key, owned project id and
             // name are built once per bucket (its first session) instead of once per session.
@@ -394,15 +403,38 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
                         Some(pid) => {
                             let name = input.projects.iter().find(|p| p.server == s.server && &*p.id == pid)
                                 .map_or_else(|| s.project_name.to_string(), |p| p.name.to_string());
-                            ProjectBucket { rank: 0, server: Some(s.server.clone()), project_id: Some(pid.to_owned()), name, list: Vec::new(), shelf: None }
+                            let count = older.counts.get(&project_show_key(s.server.as_str(), pid)).map_or(0, |&(count, _)| count);
+                            ProjectBucket { rank: 0, server: Some(s.server.clone()), project_id: Some(pid.to_owned()), name, list: Vec::new(), shelf: None, older: count }
                         }
-                        None => ProjectBucket { rank: 1, server: None, project_id: None, name: String::new(), list: Vec::new(), shelf: None },
+                        None => ProjectBucket { rank: 1, server: None, project_id: None, name: String::new(), list: Vec::new(), shelf: None, older: 0 },
                     });
                 if on_shelf {
                     bucket.shelf.get_or_insert_with(|| RunningLink { first_uid: s.uid.clone(), count: 0 }).count += 1;
                 } else {
                     bucket.list.push(idx);
                 }
+            }
+            // Projects whose sessions are all hidden by their Sessions to show window still keep
+            // their group (with the + new session button and menu), plus the summary row.
+            for &(count, sample) in older.counts.values() {
+                let s = &input.sessions[sample];
+                let Some(pid) = s.project_id.as_deref() else { continue };
+                buckets.entry(Some((s.server.as_str(), pid))).or_insert_with(|| {
+                    let name = input
+                        .projects
+                        .iter()
+                        .find(|p| p.server == s.server && &*p.id == pid)
+                        .map_or_else(|| s.project_name.to_string(), |p| p.name.to_string());
+                    ProjectBucket {
+                        rank: 0,
+                        server: Some(s.server.clone()),
+                        project_id: Some(pid.to_owned()),
+                        name,
+                        list: Vec::new(),
+                        shelf: None,
+                        older: count,
+                    }
+                });
             }
             let mut ordered: Vec<(String, ProjectBucket)> = buckets
                 .into_iter()
@@ -431,7 +463,15 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             });
             for (id, b) in ordered {
                 let heading = SectionHeading::Project { server: b.server, project_id: b.project_id, name: b.name, shelf: b.shelf };
-                specs.push(Spec::sessions(id, SectionKind::Group, Some(heading), build_entries(b.list, &cmp_recent)));
+                let entries = build_entries(b.list, &cmp_recent);
+                let older = (b.older > 0).then(|| OlderRow {
+                    section_id: id.clone(),
+                    count: b.older,
+                    expanded: input.show_older.contains(&id),
+                });
+                let mut spec = Spec::sessions(id, SectionKind::Group, Some(heading), entries);
+                spec.older = older;
+                specs.push(spec);
             }
         }
         GroupBy::Server => {
@@ -491,7 +531,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
     let mut sections: Vec<Rc<Section>> = specs
         .into_iter()
         .filter_map(|item| {
-            let empty = item.entries.is_empty();
+            let empty = item.entries.is_empty() && item.older.is_none();
             if empty && !matches!(item.heading, Some(SectionHeading::Project { shelf: Some(_), .. })) {
                 return None;
             }
@@ -539,7 +579,7 @@ fn carry_epochs(prev: &ListView, sections: &mut [Rc<Section>], dropped: bool) {
             if was.rows.iter().any(|r| matches!(r, Row::Session(sr) if sr.epoch != 0)) && let Some(sec) = Rc::get_mut(sec) {
                 for (old, row) in was.rows.iter().zip(&mut sec.rows) {
                     let Row::Session(sr) = row else { continue };
-                    let epoch = match old { Row::Session(o) => o.epoch, Row::Draft(_) => 0 };
+                    let epoch = match old { Row::Session(o) => o.epoch, Row::Draft(_) | Row::Older(_) => 0 };
                     if sr.epoch != epoch { sr.epoch = epoch; }
                 }
             }
@@ -706,6 +746,7 @@ pub(super) fn try_patch_drafts(prev_list: &ListView, next_drafts: &[NavDraft]) -
         unread: Rc::clone(&prev_sec.unread),
         read: Rc::clone(&prev_sec.read),
         running: 0,
+        older: prev_sec.older,
     });
     let (order, lines_inline, lines_shelf) = if let Some(tail) = tail {
         let mut next_order = Vec::with_capacity(sections[0].rows.len() + tail.len());

@@ -220,6 +220,8 @@ pub struct ViewInput {
     pub servers: SharedSlice<NavServer>,
     pub projects: Rc<[NavProject]>,
     pub collapsed: Rc<HashSet<String>>,
+    /// Project section ids whose Sessions to show older rows are temporarily revealed.
+    pub show_older: Rc<HashSet<String>>,
     pub subagents: Rc<HashMap<String, SubagentView>>,
     pub user_sections: Rc<[UserSection]>,
     /// Group by Project's groups in the order they were dragged to (`tabs::sections`
@@ -244,6 +246,7 @@ impl ViewInput {
             && (self.drafts.ptr_eq(&other.drafts) || self.drafts == other.drafts)
             && (self.servers.ptr_eq(&other.servers) || self.servers == other.servers)
             && rc_eq(&self.collapsed, &other.collapsed)
+            && rc_eq(&self.show_older, &other.show_older)
             && rc_eq(&self.subagents, &other.subagents)
             && (Rc::ptr_eq(&self.user_sections, &other.user_sections) || self.user_sections == other.user_sections)
             && (Rc::ptr_eq(&self.group_order, &other.group_order) || self.group_order == other.group_order)
@@ -431,15 +434,44 @@ pub struct DraftRow {
     pub draft: NavDraft,
 }
 
+/// A project group's muted summary row for sessions hidden by its Sessions to show window.
+/// Pressing it reveals or folds those sessions in place for this run (`NavState::show_older`).
+#[derive(Clone, Debug)]
+pub struct OlderRow {
+    /// The project section id (`project:<server>\0<project id>`), also the `show_older` key.
+    pub section_id: String,
+    pub count: usize,
+    pub expanded: bool,
+}
+
+impl OlderRow {
+    pub fn uid(&self) -> &str {
+        &self.section_id
+    }
+
+    pub fn vkey(&self) -> String {
+        format!("nav-volder-{}", self.section_id)
+    }
+
+    pub fn element_key(&self) -> String {
+        format!("nav-older-{}", self.section_id)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Row {
     Draft(DraftRow),
     Session(SessionRow),
+    Older(OlderRow),
 }
 
 impl Row {
     pub fn uid(&self) -> &str {
-        match self { Self::Draft(d) => &d.uid, Self::Session(s) => s.uid() }
+        match self {
+            Self::Draft(d) => &d.uid,
+            Self::Session(s) => s.uid(),
+            Self::Older(o) => o.uid(),
+        }
     }
 
     /// Key matched against `ViewInput::selected` at render time so selection switches reuse
@@ -448,11 +480,16 @@ impl Row {
         match self {
             Self::Draft(d) => d.draft.key.as_ref(),
             Self::Session(s) => s.session.key.as_ref(),
+            Self::Older(o) => o.uid(),
         }
     }
 
     pub fn vkey(&self, sec_id: &str) -> String {
-        match self { Self::Draft(d) => d.vkey.clone(), Self::Session(s) => s.vkey(sec_id) }
+        match self {
+            Self::Draft(d) => d.vkey.clone(),
+            Self::Session(s) => s.vkey(sec_id),
+            Self::Older(o) => o.vkey(),
+        }
     }
 
     /// Emits this row's virtual key via a stack buffer to avoid per-row heap allocations.
@@ -475,6 +512,7 @@ impl Row {
                     emit(key);
                 }
             }
+            Self::Older(o) => emit(&o.vkey()),
         }
     }
 
@@ -482,6 +520,7 @@ impl Row {
         match self {
             Self::Draft(d) => format!("nav-draft-{}", d.draft.id),
             Self::Session(s) => format!("nav-row-{}", s.uid()),
+            Self::Older(o) => o.element_key(),
         }
     }
 }
@@ -520,6 +559,17 @@ pub struct Section {
     pub read: Rc<[(ServerKey, SharedStr)]>,
     /// Running sessions the section holds; a collapsed Running tray says how many.
     pub running: usize,
+    /// Root sessions this project section's Sessions to show window hides.
+    pub older: usize,
+}
+
+impl Section {
+    /// Sessions the section holds: `rows` without the Older summary row, the folded sessions,
+    /// and the Sessions to show sessions hidden while not revealed in place (`older` is 0 then).
+    pub fn session_count(&self) -> usize {
+        let rows = self.rows.iter().filter(|r| !matches!(r, Row::Older(_))).count();
+        rows + self.hidden_sessions.len() + self.older
+    }
 }
 
 pub struct ListView {

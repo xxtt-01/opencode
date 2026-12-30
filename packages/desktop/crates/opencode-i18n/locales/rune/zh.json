@@ -604,6 +604,8 @@
   "rune.navigation.section.hideAll": "全部隐藏",
   "rune.navigation.section.idle": "空闲",
   "rune.navigation.section.needsYou": "待你处理",
+  "rune.navigation.section.olderHidden.one": "已隐藏 1 个更早的会话",
+  "rune.navigation.section.olderHidden.other": "已隐藏 {{count}} 个更早的会话",
   "rune.navigation.sort.description": "“最近”列出所有会话；“手动”按你自己的顺序列出打开的标签页",
   "rune.navigation.sort.manual": "手动",
   "rune.navigation.sort.recent": "最近",

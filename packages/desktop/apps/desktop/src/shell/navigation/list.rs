@@ -372,7 +372,7 @@ pub fn view(s: &App, p: &Pal) -> El {
             selected
                 || menu_on.is_some_and(|m| match r {
                     Row::Session(sr) => sr.session.id.as_str() == m.id.as_str() && sr.session.server == m.server,
-                    Row::Draft(_) => false,
+                    Row::Draft(_) | Row::Older(_) => false,
                 })
                 || deferred_focus.as_deref().is_some_and(|k| row_matches_deferred(r, k))
         };
@@ -409,7 +409,7 @@ pub fn view(s: &App, p: &Pal) -> El {
                     .sections
                     .iter()
                     .filter(|sec| matches!(sec.heading, Some(SectionHeading::Project { .. })))
-                    .map(|sec| sec.hidden_sessions.len() + sec.rows.len())
+                    .map(|sec| sec.session_count())
                     .sum();
                 let proj_hdr = section_head::motion(
                     row()
@@ -527,7 +527,7 @@ pub fn view(s: &App, p: &Pal) -> El {
                         let row_idx = row as usize;
                         let next_depth = section.rows.get(row_idx + 1).and_then(|r| match r {
                             Row::Session(sr) => Some(sr.depth),
-                            Row::Draft(_) => None,
+                            Row::Draft(_) | Row::Older(_) => None,
                         });
                         let r = &section.rows[row_idx];
                         let gap = row_gap(first_row, header.is_some(), under_project);
@@ -655,7 +655,7 @@ fn row_gap(first_row: bool, has_header: bool, under_project: bool) -> f32 {
 #[inline]
 fn row_height(r: &Row, design: Design) -> f32 {
     match r {
-        Row::Draft(_) => 28.0,
+        Row::Draft(_) | Row::Older(_) => 28.0,
         Row::Session(sr) => {
             let base = if sr.hidden_until_reply {
                 if design.two_line() { TWO_LINE_H + LINE_GAP + 16.0 } else { TWO_LINE_H }
@@ -733,6 +733,7 @@ fn row_matches_deferred(r: &Row, key: &str) -> bool {
                 || (key.starts_with("nav-sub-more-") && sr.more.iter().any(|m| m.element_key() == key))
         }
         Row::Draft(d) => key.strip_prefix("nav-draft-") == Some(d.draft.id.as_ref()),
+        Row::Older(o) => key == o.element_key(),
     }
 }
 

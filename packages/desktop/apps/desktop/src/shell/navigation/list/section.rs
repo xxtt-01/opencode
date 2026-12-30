@@ -166,7 +166,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             Some((server, project)) => crate::view::sidebar::sections::project_end_slot(p, status, server.clone(), project.clone()),
             None => crate::view::sidebar::sections::head_end_slot(p, status, false),
         });
-        let collapsed_count = section_head::folded_count(s, p, sec.collapsible && sec.collapsed, sec.hidden_sessions.len() + sec.rows.len());
+        let collapsed_count = section_head::folded_count(s, p, sec.collapsible && sec.collapsed, sec.session_count());
         let mut hdr = section_head::motion(
             row()
                 .key(hdr_key)

@@ -82,6 +82,25 @@ fn sidebar_hidden(s: &mut App, open: bool) {
     }
 }
 
+/// The Recent sidebar grouped by project with Sessions to show windows: lumen shows the last
+/// day (its oldest session is hidden), kiln shows the last day too so its group has only the
+/// summary row; `open` also reveals kiln's older sessions.
+#[cfg(not(target_arch = "wasm32"))]
+fn sidebar_project_window(s: &mut App, open: bool) {
+    use opencode_feature_settings::new_navigation::{GroupBy, ShowWindow, project_show_key};
+    sidebar_rows(s, false, false, false);
+    let srv = crate::servers::runtime::active(s).clone();
+    let nav = &mut s.settings.new_navigation;
+    nav.group_by = GroupBy::Project;
+    nav.project_show.insert(project_show_key(srv.as_str(), "6c756d656e000000"), ShowWindow::Day);
+    nav.project_show.insert(project_show_key(srv.as_str(), "6b696c6e00000000"), ShowWindow::Day);
+    if open {
+        crate::shell::navigation::state_mut(s)
+            .show_older
+            .insert(format!("project:{}\0{}", srv.as_str(), "6b696c6e00000000"));
+    }
+}
+
 /// The Sidebar sorted by Manual, showing the given Show on row items.
 #[cfg(not(target_arch = "wasm32"))]
 fn manual_rows(s: &mut App, time: bool, project: bool, server: bool) {
@@ -298,6 +317,8 @@ rune_register::register!(SCENE_LIST: Scene = [
     }),
     ("sidebar-hidden", |s| sidebar_hidden(s, false)),
     ("sidebar-hidden-open", |s| sidebar_hidden(s, true)),
+    ("sidebar-project-window", |s| sidebar_project_window(s, false)),
+    ("sidebar-project-window-open", |s| sidebar_project_window(s, true)),
     ("sidebar-manual", |s| {
         busy_scene(s);
         side_tabs(s);

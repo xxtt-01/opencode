@@ -11,7 +11,7 @@ use rune::{Color, El, GrowthSpec, TextStyle, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 use super::row_actions::{ArchiveAction, ROW_END_PAD, STATUS_OVERHANG, actions_clear, inline_actions, open_session_menu, visible_action_count};
-use super::view_model::{DraftRow, NavServer, Row, Section, SectionHeading, SessionRow, Status, SubagentAction, SubagentMore, SubagentView};
+use super::view_model::{DraftRow, NavServer, OlderRow, Row, Section, SectionHeading, SessionRow, Status, SubagentAction, SubagentMore, SubagentView};
 use crate::App;
 use crate::session_menu::{Spot, Target};
 use crate::view::sidebar::row_motion::{self, GLIDE};
@@ -49,6 +49,7 @@ pub(super) fn render_row(
 ) -> El {
     let el = match r {
         Row::Draft(d) => render_draft_row(s, p, d, selected, pos, size, shortcut_in(shortcuts, &d.uid)),
+        Row::Older(o) => render_older_row(p, o, shown, under_project, under_server),
         Row::Session(sr) => {
             let row_el = render_session_row(s, p, sr, selected, next_depth, pos, size, shown, servers, under_project, under_server, actions, shortcut_in(shortcuts, sr.uid()));
             if sr.more.is_empty() {
@@ -89,7 +90,7 @@ pub(super) fn render_section_rows(
     for (idx, r) in sec.rows.iter().enumerate() {
         let next_depth = sec.rows.get(idx + 1).and_then(|n| match n {
             Row::Session(sr) => Some(sr.depth),
-            Row::Draft(_) => None,
+            Row::Draft(_) | Row::Older(_) => None,
         });
         let row_el = render_row(s, p, r, selected == Some(r.selection_key()), next_depth, idx + 1, size, shown, servers, under_project, under_server, actions, shortcuts);
         list = list.child(slot(s, el().key(r.vkey(&sec.id)).w_full().child(row_el)));
@@ -247,6 +248,49 @@ fn render_subagent_more(p: &Pal, nesting: Nesting, more: &SubagentMore, next_dep
                         .child(fade(text(label).font(UI_MED).color(p.faint), UI_MED)),
                 )
                 .children(guides(p, nesting, more.depth, next_depth, 6.0))
+        })
+    })
+}
+
+/// A project's Sessions to show summary row: shows how many older sessions its window hides and
+/// toggles revealing them in place (`NavState::show_older`).
+fn render_older_row(p: &Pal, o: &OlderRow, shown: Shown, under_project: bool, under_server: bool) -> El {
+    let design = Design::of(shown, under_project, under_server);
+    let nesting = nesting_of(design, under_project);
+    let start = row_start(nesting, 0);
+    let label = opencode_i18n::plural!("rune.navigation.section.olderHidden", o.count);
+    let ver = {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        (
+            (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
+            opencode_i18n::locale().id(),
+            session_view::scroller::device_scale().to_bits(),
+            (o.section_id.as_str(), o.count, o.expanded, start.to_bits()),
+        )
+            .hash(&mut h);
+        h.finish()
+    };
+    let section_id = o.section_id.clone();
+    let btn_key = o.element_key();
+    let opened = o.expanded;
+    with_prefixed_key("nav-older-wrap-", &o.section_id, |wrap_key| {
+        rune::memo(wrap_key, ver, || {
+            el().key(wrap_key).w_full().child(
+                row().key(btn_key.clone()).role("button").label(label.clone()).expanded(opened)
+                    .w_full().h(28.0).pl(start).pr(8.0).center_y().radius(6.0).hover(p.hover).focus_inset(p)
+                    .on_press(move |s: &mut App, tx: &mut Tx| {
+                        tx.instant();
+                        let c = &mut super::state_mut(s).show_older;
+                        if !c.remove(&section_id) {
+                            c.insert(section_id.clone());
+                        }
+                    })
+                    .child(icon(&ic::CHEVRON_DOWN, 12.0).color(p.icon_muted)
+                        .icon_rotation(if opened { 0.0 } else { -std::f32::consts::FRAC_PI_2 })
+                        .mirror_in_rtl())
+                    .child(fade(text(label).font(UI_MED).color(p.faint), UI_MED)),
+            )
         })
     })
 }
