@@ -39,7 +39,8 @@
   - 提交前已完成两轮事实/模板/查重复核；用户同意后提交；本 commit 之后等待维护者反馈，暂不提 PR。
 
 ## 2026-12-30: 本地实现 #77110 项目级 Sessions to show 时间窗
-- **文件:** 分支 `project-time-filter` 提交 `5e8f2ced63`（`packages/desktop` 内 16 个文件）；本 commit 仅更新本 devlog 与设计文档。
+- **文件:** 分支 `project-time-filter` 提交 `8ac5154de2`（`packages/desktop` 内 16 个文件）；本 commit 仅更新本 devlog 与设计文档。
+- **终审修正:** `Section::session_count()` 始终计入未展开的 `older` 计数（原先仅折叠时计入，会让 Projects 总计数在部分状态漏计）；已重新 `cargo check`（默认特性）+ guardrails 14/14 + 重构建验证。
 - **环境:** rustup 1.29.3 + Rust 1.99.1（USTC 镜像）+ MSVC Build Tools 2022；`cargo fetch --locked`。
 - **实现:**
   - `new_navigation.rs`：`ShowWindow`（day/week/month）、`project_show` 映射、`projectShow` JSON 往返、`project_show_key`；
