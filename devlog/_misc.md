@@ -37,3 +37,22 @@
   - bug issue: https://github.com/anomalyco/opencode/issues/77109 （`desktop: expanding Hidden at the bottom of the sidebar doesn't reveal its rows`）
   - feature issue: https://github.com/anomalyco/opencode/issues/77110 （`[FEATURE]: Per-project "Sessions to show" time filter in the desktop sidebar`）
   - 提交前已完成两轮事实/模板/查重复核；用户同意后提交；本 commit 之后等待维护者反馈，暂不提 PR。
+
+## 2026-12-30: 本地实现 #77110 项目级 Sessions to show 时间窗
+- **文件:** 分支 `project-time-filter` 提交 `5e8f2ced63`（`packages/desktop` 内 16 个文件）；本 commit 仅更新本 devlog 与设计文档。
+- **环境:** rustup 1.29.3 + Rust 1.99.1（USTC 镜像）+ MSVC Build Tools 2022；`cargo fetch --locked`。
+- **实现:**
+  - `new_navigation.rs`：`ShowWindow`（day/week/month）、`project_show` 映射、`projectShow` JSON 往返、`project_show_key`；
+  - `project_head.rs`：Recent 项目分组右键「Sessions to show ▸ All / Last 24 hours / Last 7 days / Last 30 days」；
+  - `view_model/older.rs`：按项目时间窗过滤（保护选中/置顶/运行中/有运行子会话/审批/提问/未读/失败/手动隐藏/归档），并按项目计数；
+  - `view_model.rs`：项目分组保留（即便 0 可见）、`Row::Older` 摘要行、`base_count` 计入被过滤根会话避免空态；
+  - `row.rs`：摘要行按 singular/plural i18n 渲染并可点击展开/收起（`NavState.show_older`，内存态）；
+  - `memory.rs`：从 `mod.rs` 拆出 perf-monitor 字节统计（满足 800 行硬上限）；
+  - `stories/scenes.rs`：`sidebar-project-window` / `sidebar-project-window-open` 场景。
+- **发现并修复:**
+  - 空项目分组（全被时间窗过滤）因 `entries.is_empty()` 被丢弃 → `empty` 同时看 `older.is_some()`；
+  - 项目菜单 item id 需用裸 `projectShow:*`（而非 `navv:` 前缀），否则不会进入 `project_head` 的 picked 分支；
+  - 文件行数超 800 触发 arch-check → 拆出 `older.rs`、`memory.rs`。
+- **验证:** `cargo check -p opencode-desktop`（no-default knobs 与默认特性）通过；`cargo build -p opencode-desktop --no-default-features --features knobs`；guardrails 14/14 通过；fixture 截图+tap 脚本验证：菜单显示当前值、切换 Last 7 days 后 lumen 摘要消失并出现旧会话、摘要行点击展开 kiln 9 条、折叠分组计数徽标=4、深浅主题正常。
+- **隔离:** 未触碰用户运行中的 stable 实例/数据；验证全部用 `--fixture` headless 截图。
+- **待办:** 等待 #77110 maintainer design approval 后再提 PR（分支已含完整 commit，可直接开 PR）。
